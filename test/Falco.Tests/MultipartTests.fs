@@ -104,6 +104,52 @@ let ``MultipartReader.StreamSectionsAsync() should reject file exceeding max siz
     }
 
 [<Fact>]
+let ``MultipartReader.StreamSectionsAsync() should reject form field exceeding max size`` () =
+    let largeFieldBody =
+        "--boundary\r\n" +
+        "Content-Disposition: form-data; name=\"field\"\r\n" +
+        "\r\n" +
+        (String.replicate 11 "x") + "\r\n" +
+        "--boundary--\r\n"
+
+    use body = new MemoryStream(Encoding.UTF8.GetBytes(largeFieldBody))
+    let rd = new MultipartReader("boundary", body)
+
+    task {
+        use tokenSource = new CancellationTokenSource()
+        let! ex = Assert.ThrowsAsync<InvalidOperationException>(
+            fun () -> rd.StreamSectionsAsync(tokenSource.Token, 10L) :> Task)
+
+        ex.Message.Contains("exceeds maximum size") |> should equal true
+    }
+
+[<Fact>]
+let ``MultipartReader.StreamSectionsAsync() should enforce aggregate max size across files`` () =
+    let filesBody =
+        "--boundary\r\n" +
+        "Content-Disposition: form-data; name=\"file1\"; filename=\"one.txt\"\r\n" +
+        "Content-Type: text/plain\r\n" +
+        "\r\n" +
+        "123456\r\n" +
+        "--boundary\r\n" +
+        "Content-Disposition: form-data; name=\"file2\"; filename=\"two.txt\"\r\n" +
+        "Content-Type: text/plain\r\n" +
+        "\r\n" +
+        "123456\r\n" +
+        "--boundary--\r\n"
+
+    use body = new MemoryStream(Encoding.UTF8.GetBytes(filesBody))
+    let rd = new MultipartReader("boundary", body)
+
+    task {
+        use tokenSource = new CancellationTokenSource()
+        let! ex = Assert.ThrowsAsync<InvalidOperationException>(
+            fun () -> rd.StreamSectionsAsync(tokenSource.Token, 10L) :> Task)
+
+        ex.Message.Contains("exceeds maximum size") |> should equal true
+    }
+
+[<Fact>]
 let ``MultipartReader.StreamSectionsAsync() should handle empty form`` () =
     let emptyBody = "--boundary--\r\n"
 
@@ -224,6 +270,26 @@ let ``MultipartReader.StreamSectionsAsync() should preserve file content type`` 
 
         form.Files.Count |> should equal 1
         form.Files[0].ContentType |> should equal "application/json"
+    }
+
+[<Fact>]
+let ``MultipartReader.StreamSectionsAsync() should preserve special characters in file name`` () =
+    let fileBody =
+        "--boundary\r\n" +
+        "Content-Disposition: form-data; name=\"document\"; filename=\"file&name.txt\"\r\n" +
+        "Content-Type: text/plain\r\n" +
+        "\r\n" +
+        "content\r\n" +
+        "--boundary--\r\n"
+
+    use body = new MemoryStream(Encoding.UTF8.GetBytes(fileBody))
+    let rd = new MultipartReader("boundary", body)
+
+    task {
+        use tokenSource = new CancellationTokenSource()
+        let! form = rd.StreamSectionsAsync(tokenSource.Token, DefaultMaxSize)
+
+        form.Files.[0].FileName |> should equal "file&name.txt"
     }
 
 [<Fact>]

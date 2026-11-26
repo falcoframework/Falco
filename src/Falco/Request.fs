@@ -110,8 +110,7 @@ let private consumeForm (maxSize : int64) (ctx : HttpContext) =
         let! form =
             match tryGetCachedForm ctx with
             | Some cached -> Task.FromResult cached
-            | None when ctx.Request.IsMultipart() -> ctx.Request.StreamFormAsync (tokenSource.Token, maxSize)
-            | None -> ctx.Request.ReadFormAsync tokenSource.Token
+            | None -> ctx.Request.StreamFormAsync (tokenSource.Token, maxSize)
 
         let files = if isNull form.Files then None else Some form.Files
         let requestValue = RequestValue.parseForm (form, Some ctx.Request.RouteValues)

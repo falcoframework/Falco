@@ -186,15 +186,10 @@ let ``Request.getForm should handle urlencoded form data`` () =
     let ctx = getHttpContextWriteable false
     ctx.Request.ContentType <- "application/x-www-form-urlencoded"
 
-    let form = Dictionary<string, StringValues>()
-    form.Add("username", StringValues("john"))
-    form.Add("password", StringValues("secret"))
-    let f = FormCollection(form)
-
-    ctx.Request.ReadFormAsync().Returns(f) |> ignore
-    ctx.Request.ReadFormAsync(Arg.Any<CancellationToken>()).Returns(f) |> ignore
-
     task {
+        use body = new MemoryStream(Encoding.UTF8.GetBytes("username=john&password=secret"))
+        ctx.Request.Body <- body
+
         let! formData = Request.getForm ctx
         match formData with
         | None -> failwith "Expected form data, got None"
@@ -420,18 +415,16 @@ let ``Request.mapQuery`` () =
 [<Fact>]
 let ``Request.mapForm`` () =
     let ctx = getHttpContextWriteable false
-    let form = Dictionary<string, StringValues>()
-    form.Add("name", StringValues "falco")
-    let f = FormCollection(form)
-
-    ctx.Request.ReadFormAsync().Returns(f) |> ignore
-    ctx.Request.ReadFormAsync(Arg.Any<CancellationToken>()).Returns(f) |> ignore
+    ctx.Request.ContentType <- "application/x-www-form-urlencoded"
 
     let handle name : HttpHandler =
         name |> should equal "falco"
         Response.ofEmpty
 
     task {
+        use body = new MemoryStream(Encoding.UTF8.GetBytes("name=falco"))
+        ctx.Request.Body <- body
+
         do! Request.mapForm (fun f -> f?name.AsString()) handle Response.ofEmpty ctx
     }
 

@@ -2,6 +2,18 @@
 
 The objective of Falco v6.x is to continue to simplify the API and improve the overall development experience long term. The idea being to provide only what is necessary, or what provides the most value in the most frequently developed areas.
 
+## Target framework
+
+Falco v6 targets `net10.0`. Applications targeting .NET 8 or .NET 9 must migrate to .NET 10 before upgrading to Falco v6. Applications targeting .NET 11 can consume the `net10.0` Falco asset.
+
+## Form size limits
+
+Falco v6 applies a default maximum form-content size of 32 MB (`Multipart.DefaultMaxSize`) when using `Request.getForm` or `Request.mapForm`. The limit applies to the aggregate content of multipart fields and uploaded files, rather than independently to each file. URL-encoded form bodies are also buffered and checked against the configured limit.
+
+Use `Request.getFormOptions` or `Request.mapFormOptions` to provide a different limit. If the limit is exceeded, `getForm` returns `None` and `mapForm` invokes its invalid handler.
+
+The `HttpRequest.StreamFormAsync` optional parameter is still named `maxFileSize` for API compatibility, but it now represents the aggregate multipart form-content limit.
+
 ## `Request.getFormSecure`
 
 <table>

@@ -2,7 +2,7 @@ namespace Falco
 
 open System
 open System.IO
-open System.Net
+open System.Text
 open System.Threading
 open System.Threading.Tasks
 open Microsoft.AspNetCore.Http
@@ -11,9 +11,40 @@ open Microsoft.Extensions.Primitives
 open Microsoft.Net.Http.Headers
 
 module Multipart =
-    /// The default maximum size, in bytes, allowed for an uploaded file.
+    /// The default maximum size, in bytes, allowed for a multipart request.
     [<Literal>]
     let DefaultMaxSize = 32L * 1024L * 1024L // 32mb
+
+    type private MultipartSizeBudget(maxSize : int64) =
+        let mutable bytesRead = 0L
+
+        member _.Consume(count : int) =
+            let count = int64 count
+
+            if count > maxSize - bytesRead then
+                raise (InvalidOperationException $"Form exceeds maximum size of {maxSize} bytes")
+
+            bytesRead <- bytesRead + count
+
+    let private copySectionAsync
+        (source : Stream)
+        (destination : Stream)
+        (budget : MultipartSizeBudget)
+        (ct : CancellationToken) =
+        task {
+            let buffer = Array.zeroCreate 65536
+            let mutable shouldRead = true
+
+            while shouldRead do
+                let! count = source.ReadAsync(buffer, 0, buffer.Length, ct)
+
+                match count with
+                | 0 ->
+                    shouldRead <- false
+                | n ->
+                    budget.Consume n
+                    do! destination.WriteAsync(buffer, 0, n, ct)
+        }
 
     type private MultipartSectionData =
         | NoMultipartData
@@ -37,47 +68,41 @@ module Multipart =
         /// Streams the current section asynchronously with a specified maximum size.
         ///
         /// - `ct`: A `CancellationToken` to observe while waiting for the task to complete.
-        /// - `maxSize`: The maximum size, in total bytes, allowed for the section being streamed.
-        member private x.StreamSectionAsync(ct : CancellationToken, maxSize : int64) =
+        /// - `budget`: The shared maximum size budget for the multipart request.
+        member private x.StreamSectionAsync(ct : CancellationToken, budget : MultipartSizeBudget) =
             task {
                 match MultipartSection.TryGetContentDisposition(x) with
                 | Some cd when cd.IsFileDisposition() && cd.FileName.HasValue && cd.Name.HasValue  ->
 
-                    // cannot be disposed until the FormFile is fully read
-                    let str = new MemoryStream()
+                    let str = new MemoryStream() // cannot be disposed until the FormFile is fully read
+                    let mutable transferred = false
 
-                    let mutable bytesRead = 0L
-                    let buffer = Array.zeroCreate 65536 // 64KB chunks
-                    let mutable shouldRead = true
+                    try
+                        do! copySectionAsync x.Body str budget ct
 
-                    while shouldRead do
-                        let! count = x.Body.ReadAsync(buffer, 0, buffer.Length, ct)
-                        match count with
-                        | 0 -> shouldRead <- false
-                        | n ->
-                            bytesRead <- bytesRead + int64 n
-                            if bytesRead > maxSize then
-                                raise (InvalidOperationException $"File exceeds maximum size of {maxSize} bytes")
-                            do! str.WriteAsync(buffer, 0, n, ct)
+                        let file = new FormFile(str, int64 0, str.Length, cd.Name.Value, cd.FileName.Value)
 
-                    let safeFileName = WebUtility.HtmlEncode cd.FileName.Value
-                    let file = new FormFile(str, int64 0, str.Length, cd.Name.Value, safeFileName)
+                        // necessary to prevent null reference exception when setting
+                        // properties below. See:
+                        // https://github.com/dotnet/aspnetcore/blob/ca2238e75173d1f04ff0664c53dc443716a01b9d/src/Http/Http/src/FormFile.cs#L48
+                        file.Headers <- new HeaderDictionary()
+                        file.ContentType <- x.ContentType
+                        file.ContentDisposition <- x.ContentDisposition
 
-                    // necessary to prevent null reference exception when setting
-                    // properties below. See:
-                    // https://github.com/dotnet/aspnetcore/blob/ca2238e75173d1f04ff0664c53dc443716a01b9d/src/Http/Http/src/FormFile.cs#L48
-                    file.Headers <- new HeaderDictionary()
-
-                    file.ContentType <- x.ContentType
-                    file.ContentDisposition <- x.ContentDisposition
-
-                    return FormFileData file
+                        transferred <- true
+                        return FormFileData file
+                    finally
+                        if not transferred then
+                            str.Dispose()
 
                 | Some cd when cd.IsFormDisposition() && cd.Name.HasValue ->
                     let key = HeaderUtilities.RemoveQuotes(cd.Name).Value
                     let encoding = MultipartSection.GetEncodingFromContentType(x)
-                    use str = new StreamReader(x.Body, encoding, true, 8192, true)
-                    let! requestValue = str.ReadToEndAsync()
+                    use str = new MemoryStream()
+                    do! copySectionAsync x.Body str budget ct
+                    str.Position <- 0L
+                    use reader = new StreamReader(str, encoding, true, 8192, true)
+                    let! requestValue = reader.ReadToEndAsync()
 
                     return FormValueData (key, requestValue)
 
@@ -90,11 +115,12 @@ module Multipart =
         /// Streams the multipart sections and accumulates form values and files into an `IFormCollection`.
         ///
         /// - `ct`: A `CancellationToken` to observe while waiting for the task to complete.
-        /// - `maxSize`: The maximum size, in bytes, allowed for each uploaded file.
+        /// - `maxSize`: The maximum total size, in bytes, allowed for the multipart request.
         member x.StreamSectionsAsync(ct : CancellationToken, ?maxSize : int64) =
             task {
                 let formData = new KeyValueAccumulator()
                 let formFiles = new FormFileCollection()
+                let budget = MultipartSizeBudget(defaultArg maxSize DefaultMaxSize)
 
                 let mutable shouldContinue = true
 
@@ -106,8 +132,7 @@ module Multipart =
                         shouldContinue <- false
 
                     | false ->
-                        // default to max file size if not provided
-                        let! sectionData = section.StreamSectionAsync(ct, defaultArg maxSize DefaultMaxSize)
+                        let! sectionData = section.StreamSectionAsync(ct, budget)
 
                         match sectionData with
                         | FormFileData file -> formFiles.Add(file)
@@ -119,6 +144,31 @@ module Multipart =
             }
 
     type HttpRequest with
+        member private x.BufferFormAsync(ct : CancellationToken, maxSize : int64) : Task<IFormCollection>  =
+            task {
+                use str = new MemoryStream()
+                let mutable bytesRead = 0L
+                let buffer = Array.zeroCreate 65536 // 64KB chunks
+                let mutable shouldRead = true
+
+                while shouldRead do
+                    let! count = x.Body.ReadAsync(buffer, 0, buffer.Length, ct)
+                    match count with
+                    | 0 -> shouldRead <- false
+                    | n ->
+                        bytesRead <- bytesRead + int64 n
+                        if bytesRead > maxSize then
+                            raise (InvalidOperationException $"Form exceeds maximum size of {maxSize} bytes")
+                        do! str.WriteAsync(buffer, 0, n, ct)
+
+                str.Position <- 0L
+
+                let reader = new FormReader(str, Encoding.UTF8)
+                let! values = reader.ReadFormAsync(ct)
+
+                return FormCollection(values) :> IFormCollection
+            }
+
         /// Determines if the content type contains multipart data.
         member internal x.IsMultipart () : bool =
             x.ContentType.IndexOf("multipart/", StringComparison.OrdinalIgnoreCase) >= 0
@@ -137,17 +187,18 @@ module Multipart =
         /// Attempts to stream the HttpRequest body into an IFormCollection.
         ///
         /// - `ct`: A `CancellationToken` to observe while waiting for the task to complete.
-        /// - `maxFileSize`: The maximum size, in bytes, allowed for each uploaded file.
+        /// - `maxFileSize`: The maximum total size, in bytes, allowed for the form body.
         member x.StreamFormAsync (ct : CancellationToken, ?maxFileSize : int64) : Task<IFormCollection> =
             task {
-                match x.IsMultipart(), x.GetBoundary() with
-                | true, Some boundary ->
-                    let multipartReader = new MultipartReader(boundary, x.Body)
+                let mfs = defaultArg maxFileSize DefaultMaxSize
+                if x.IsMultipart() then
+                    match x.GetBoundary() with
+                    | Some boundary ->
+                        let multipartReader = new MultipartReader(boundary, x.Body)
+                        return! multipartReader.StreamSectionsAsync(ct, mfs)
 
-                    // default to 32mb max file size if not provided
-                    let! formCollection = multipartReader.StreamSectionsAsync(ct, defaultArg maxFileSize DefaultMaxSize)
-                    return formCollection
-
-                | _, None
-                | false, _ -> return FormCollection.Empty
+                    | None ->
+                        return FormCollection.Empty
+                else
+                    return! x.BufferFormAsync(ct, mfs)
             }

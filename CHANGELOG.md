@@ -12,15 +12,15 @@ All notable changes to this project will be documented in this file.
 - `Request.getFormOptions` to allow configuration of the maximum form size, with a default of `Multipart.DefaultMaxSize` (32MB).
 - `Response.ofJsonChunked` and `Response.ofJsonOptionsChunked` for streaming JSON responses without a `Content-Length` header.
 - Guards to `RequestValue.parse` to prevent oversized numerics or leading-zero numeric strings (non-decimal) from being parsed as floats.
-- Max size constraint to multipart form streaming, with a default of `Multipart.DefaultMaxSize` (32MB).
+- Aggregate max size constraint to multipart form streaming, covering field and file section content with a default of `Multipart.DefaultMaxSize` (32MB).
 
 ### Changed
 
 - Updated `Falco.Markup` to [version 1.4.1](https://www.nuget.org/packages/Falco.Markup/1.4.1), improving rendering performance and fixing quadratic-time attribute serialization. This removes its public `StringBuilderCache` type.
 - `Request.getForm` now automatically performs CSRF validation if antiforgery services are registered and the request method is POST, PUT, PATCH, or DELETE. Returns `FormData option` when consumption or CSRF validation fails.
-- Increased multipart form streaming buffer size from 1024 to 8192 bytes to improve performance of large file uploads.
+- Increased multipart form streaming buffer size to 65536 bytes to improve performance of large file uploads.
 - `Request.ifAuthenticatedInRole` accepts roles as `seq` instead of `list` for more flexible input options.
-- `Request.getJsonOptions` explicitly checks for application/json content type and empty body, returning default form of `T`. Returns 415 Unsupported Media Type response when content type is missing.
+- `Request.getJsonOptions` explicitly checks for application/json content type and empty body, returning default form of `T`.
 - `Response.signInOptions` and `Response.signOutOptions` now conditionally set status code 301 and Location header only when `AuthenticationProperties.RedirectUri` is present.
 - `Response.challengeOptions` and `Response.challengeAndRedirect` now set status code 401 and WWW-Authenticate header to properly indicate authentication challenge.
 
@@ -30,10 +30,13 @@ All notable changes to this project will be documented in this file.
 - Default `JsonSerializerOptions` used for JSON deserialization, optimized by making read-only and static to prevent unnecessary allocations.
 - `Response.ofAttachment` now properly escapes provided filename to ensure correct handling of special characters and spaces across different browsers.
 - Added missing Location header to `Response.signInOptions` and `Response.signOutOptions` when redirect URI is specified.
+- Multipart uploaded filenames are preserved without HTML encoding.
 
 ### Removed
 
+- `net8.0` and `net9.0` target frameworks. Falco v6 targets `net10.0`.
 - `Request.getFormSecure` and `Request.mapFormSecure`, which were explicit enablements of the now default CSRF validation for form requests. `Request.getForm` and `Request.mapForm` now include automatic CSRF validation when antiforgery services are registered and request method is POST, PUT, PATCH, or DELETE.
+- Per-file multipart size semantics. The `StreamFormAsync` `maxFileSize` parameter now limits aggregate multipart field and file section content for compatibility with the form-size limit.
 
 ## [5.2.0] - 2025-12-21
 
