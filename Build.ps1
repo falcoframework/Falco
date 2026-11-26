@@ -8,7 +8,7 @@ param (
     [ValidateSet("Debug", "Release")]
     [string] $Configuration = "Debug",
 
-    [switch] $Force,
+    [switch] $ForceRestore,
 
     [switch] $Clean
 )
