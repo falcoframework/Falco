@@ -195,7 +195,7 @@ module View =
                         [ _text "Fast & Lightweight" ]
                     _div [ _class_ "mb3 white-90" ]
                         [ _text "Optimized for speed and low memory usage." ]
-                    _a [ _href_ "https://web-frameworks-benchmark.netlify.app/result?l=fsharp"; _targetBlank_; _class_ "dib mh2 pa2 f6 white ba b--white br2 no-underline" ]
+                    _a [ _href_ "https://github.com/falcoframework/Bench#results"; _targetBlank_; _class_ "dib mh2 pa2 f6 white ba b--white br2 no-underline" ]
                         [ _text "Learn More" ]
                  ]
 
