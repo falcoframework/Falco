@@ -34,11 +34,13 @@ Simple enough, we describe an `IGreeter` as having the ability to `Greet` in the
 
 ## Falco Modules
 
-Falco version 6 introduced the `IFalcoModule`, which, when implemented, provides endpoint discovery for modules registered in the dependency injection container. That being the case, this is a perfect instance to demonstrate the value of `IFalcoModule`. For our example, we'll define a `GreetingModule` with a single endpoint, which we'll do using another class.
+Falco version 6 introduced the `IFalcoModule`, which when implemented, provides endpoint discovery for modules registered in the dependency injection container. That being the case, this is a perfect instance to demonstrate the value of `IFalcoModule`.
+
+For our example, we'll define a `GreetingModule` with a single endpoint, which we'll do using another class.
 
 ```fsharp
 type GreetingModule(greeter : IGreeter) =
-                    // ^-- the IGreeter is provided automatically
+                    // ^-- the IGreeter is injected for us
     let detail name =
         let greeting = greeter.Greet name
         Response.ofPlainText greeting
