@@ -17,7 +17,8 @@ type HttpEndpoint = {
     /// Configures the endpoint builder before the endpoint is created.
     Configure : EndpointBuilder -> EndpointBuilder }
 
-/// Provides a collection of HTTP endpoints to Falco routing.
+/// Provides a collection of HTTP endpoints to Falco routing when registered
+/// in the IServiceCollection.
 type IFalcoModule =
     /// The endpoints provided by this module.
     abstract member Endpoints : HttpEndpoint seq
