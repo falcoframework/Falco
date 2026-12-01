@@ -54,7 +54,7 @@ The string `/hello/{name:alpha}` is a **route template**. It is used to configur
 
 - A URL like `/hello/Ryan`
 - Any URL path that begins with `/hello/` followed by a sequence of alphabetic characters. `:alpha` applies a route constraint that matches only alphabetic characters.
-  - Full route constraint reference: [https://docs.microsoft.com/en-us/aspnet/core/fundamentals/routing#route-constraint-reference](https://docs.microsoft.com/en-us/aspnet/core/fundamentals/routing#route-constraints).
+  - Full route constraint reference: https://docs.microsoft.com/en-us/aspnet/core/fundamentals/routing#route-constraints.
 
 The second segment of the URL path, `{name:alpha}`:
 
