@@ -219,7 +219,7 @@ module View =
                     _img [ _src_ "/icons/integrate.svg"; _class_ "w4 o-90" ]
                     _h3 [ _class_ "mv2 white" ] [ _text "Customizable" ]
                     _div [ _class_ "mb3 white-90" ] [ _text "Seamlessly integrates with ASP.NET." ]
-                    _a [ _href_ "https://github.com/FalcoFramework/Falco/tree/master/samples/ScribanExample"; _targetBlank_; _title_ "Example of incorporating a third-party view engine"; _class_ "dib mh2 pa2 f6 white ba b--white br2 no-underline" ]
+                    _a [ _href_ "https://github.com/FalcoFramework/Falco/tree/master/examples/ExternalViewEngine"; _targetBlank_; _title_ "Example of incorporating a third-party view engine"; _class_ "dib mh2 pa2 f6 white ba b--white br2 no-underline" ]
                         [ _text "Explore How" ]
                  ]
             ]
